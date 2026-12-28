@@ -2,7 +2,7 @@
   "name": "asia-content-compliance-mcp",
   "version": "0.1.0",
   "private": true,
-  "license": "SEE LICENSE IN LICENSE AND LICENSE-RULES",
+  "license": "SEE LICENSE IN LICENSE",
   "description": "MCP server for 小红书 / 抖音 / B站 content compliance. 9 rules open here; 35 ship in the metered pack.",
   "type": "module",
   "main": "dist/index.js",

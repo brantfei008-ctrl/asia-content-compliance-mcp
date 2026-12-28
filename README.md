@@ -28,9 +28,9 @@ Chinese platforms publish most rule changes inside in-app announcements — no s
 ```bash
 npm install && npm run build
 node dist/index.js        # stdio MCP server
-npm test                  # 13 assertions on the public pack
+npm test                  # 16 assertions on the public pack
 ```
 
 ## License
 
-Code MIT (`LICENSE`). Rule pack and citations under `LICENSE-RULES` — evaluation and non-commercial use only; charging for checks, embedding in a paid product, or republishing the pack needs a commercial license.
+Code MIT (`LICENSE`, unmodified MIT text so GitHub labels this repo **MIT license**). Rule pack and citations under `RULES-LICENSE.md` — evaluation and non-commercial use only; charging for checks, embedding in a paid product, or republishing the pack needs a commercial license. The split is explained in `NOTICE.md`.
