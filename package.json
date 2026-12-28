@@ -20,7 +20,7 @@
     "gen:verify": "node scripts/gen-verification.mjs",
     "wire:sources": "node scripts/wire-sources.mjs",
     "mark:verified": "node scripts/mark-verified.mjs",
-    "test": "node tests/public-smoke.mjs",
+    "test": "tsc -p tsconfig.json && node tests/public-smoke.mjs",
     "gateway": "node dist/gateway.js",
     "key:new": "node scripts/gateway-key.mjs"
   },
