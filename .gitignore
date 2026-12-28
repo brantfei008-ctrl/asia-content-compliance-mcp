@@ -5,3 +5,4 @@ dist/
 gateway-data/
 dist-bundle/
 .mcpb-stage/
+.npmrc

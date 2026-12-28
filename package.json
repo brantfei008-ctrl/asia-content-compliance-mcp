@@ -3,28 +3,49 @@
   "version": "0.1.0",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
-  "description": "MCP server for 小红书 / 抖音 / B站 content compliance. 9 rules open here; 35 ship in the metered pack.",
+  "description": "MCP server for Xiaohongshu (RED), Douyin and Bilibili content compliance. Every finding returns the cited clause. 9 rules open here, 35 in the metered pack.",
   "type": "module",
   "main": "dist/index.js",
   "files": [
     "dist",
     "rules",
     "README.md",
-    "docs"
+    "docs/public-pack.md",
+    "LICENSE",
+    "NOTICE.md",
+    "RULES-LICENSE.md"
   ],
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "content-compliance",
+    "chinese-social-media",
+    "xiaohongshu",
+    "douyin",
+    "bilibili"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brantfei008-ctrl/asia-content-compliance-mcp.git"
+  },
+  "homepage": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepare": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
-    "gen:verify": "node scripts/gen-verification.mjs",
-    "wire:sources": "node scripts/wire-sources.mjs",
-    "mark:verified": "node scripts/mark-verified.mjs",
     "test": "tsc -p tsconfig.json && node tests/public-smoke.mjs",
     "gateway": "node dist/gateway.js",
-    "key:new": "node scripts/gateway-key.mjs",
-    "build:mcpb": "node scripts/build-mcpb.mjs"
+    "key:new": "node scripts/gateway-key.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
