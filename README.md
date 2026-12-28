@@ -1,0 +1,36 @@
+# asia-content-compliance-mcp
+
+MCP server that checks content against Chinese social-platform rules — 小红书 / 抖音 / B站 — and returns the cited clause for every hit, so a finding can be defended instead of guessed.
+
+**This repo is the showcase.** 9 of 35 rules are open (3 per platform). The full pack — 35 rules, every one verified against primary sources on 2026-12-28 — ships through the metered gateway. See [`docs/public-pack.md`](docs/public-pack.md) for the open rules and the list of locked ids.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `check_platform_content` | Rule hits + evidence spans + cited clause + suggested rewrite. `block` means do-not-publish, `review` needs a human. |
+| `list_platform_rules` | What this pack covers, filterable by category/severity. |
+| `get_rule_detail` | One rule's full definition, citation, official entry point and verification date. |
+| `diff_rule_pack_since` | Rules we changed since a date. This is our review pipeline, **not** a platform announcement feed. |
+
+## Why only 9 rules
+
+Chinese platforms publish most rule changes inside in-app announcements — no stable public feed to diff. Verifying a clause means opening the primary source, matching it to a behavior, and recording the date. That work is what the paid pack sells; the 9 here are enough to judge quality.
+
+## Honest limits
+
+- Static keyword/regex match, **not** a guarantee of platform approval.
+- `block` judgments are only issued where the cited clause is a prohibition; qualification thresholds (for example "medical accounts need credentials") come back as `review`.
+- Do not present this as legal advice.
+
+## Run
+
+```bash
+npm install && npm run build
+node dist/index.js        # stdio MCP server
+npm test                  # 13 assertions on the public pack
+```
+
+## License
+
+Code MIT (`LICENSE`). Rule pack and citations under `LICENSE-RULES` — evaluation and non-commercial use only; charging for checks, embedding in a paid product, or republishing the pack needs a commercial license.

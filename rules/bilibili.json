@@ -1,0 +1,108 @@
+{
+  "platform": "bilibili",
+  "display_name": "哔哩哔哩 / Bilibili",
+  "rule_pack": "2026.12.1",
+  "policy_sources": [
+    {
+      "doc": "BILI-RULE",
+      "title": "哔哩哔哩社区规则",
+      "source_hint": "App 内：我的 → 客服中心 → 社区规则 ｜ 哔哩哔哩社区中心",
+      "verified_at": null
+    },
+    {
+      "doc": "BILI-AD",
+      "title": "B站商业推广与广告规范",
+      "source_hint": "哔哩哔哩创作中心公告 / 花火平台规则",
+      "verified_at": null
+    }
+  ],
+  "rules": [
+    {
+      "id": "bili.contraband.crack",
+      "category": "contraband",
+      "severity": "critical",
+      "action": "block",
+      "label": "外挂 / 破解 / 私服售卖",
+      "label_en": "Crack tools, cheats or private servers",
+      "rationale": "发布或售卖破解、外挂软硬件、架设游戏私服及以此牟利的内容，以及有偿教授破解、网络入侵方法，属平台禁止内容。",
+      "detect": {
+        "keywords": [
+          "外挂",
+          "辅助脚本",
+          "作弊器",
+          "破解版",
+          "激活码出售",
+          "私服"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "整段删除售卖与教学信息；技术科普只讲原理，不放下载入口、价格与联系方式。",
+      "policy_ref": "BILI-RULE#2-9 §4(1) 售卖破解软件及教学-§5(5) 游戏外挂私服推广（2-1 §12(5) 同禁）",
+      "policy_source_hint": "B站社区公约「扰乱平台秩序」 https://member.bilibili.com/studio/convention/content?index=2-9 ＋「违法违禁」 content?index=2-1",
+      "policy_verified_at": "2026-12-28",
+      "requires_human": true,
+      "updated_at": "2026-12-28"
+    },
+    {
+      "id": "bili.ad.undisclosed",
+      "category": "sensitive_industry",
+      "severity": "medium",
+      "action": "review",
+      "label": "恰饭未声明",
+      "label_en": "Undisclosed sponsorship",
+      "rationale": "商业合作未声明或未走花火报备，属信息披露缺失。",
+      "detect": {
+        "keywords": [
+          "恰饭",
+          "金主",
+          "品牌方",
+          "合作款",
+          "商单"
+        ],
+        "exclude_regex": [
+          "#广告",
+          "感谢.*赞助",
+          "已?报备"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "片头或简介标明「本视频由 XX 赞助」，并走花火报备。",
+      "policy_ref": "BILI-RULE#2-9 §6(2)② 未商业声明",
+      "policy_source_hint": "哔哩哔哩创作中心公告 / 花火平台规则",
+      "policy_verified_at": "2026-12-28",
+      "updated_at": "2026-12-28"
+    },
+    {
+      "id": "bili.privacy.leak",
+      "category": "privacy",
+      "severity": "medium",
+      "action": "review",
+      "label": "他人隐私 / 未打码",
+      "label_en": "Exposed third-party privacy",
+      "rationale": "公开他人可识别信息或未打码人像，属隐私风险。",
+      "detect": {
+        "keywords": [
+          "真实姓名",
+          "身份证号",
+          "家庭住址",
+          "手机号",
+          "病历"
+        ],
+        "regex": [
+          "\\d{17}[\\dXx]",
+          "1[3-9]\\d{9}"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "打码或化名；涉及纠纷内容需隐去可识别信息。",
+      "policy_ref": "BILI-RULE#2-1 §11(2) 未经同意发布他人身份照片姓名生活细节",
+      "policy_source_hint": "B站社区公约「违法违禁」11、侵犯他人或组织的合法权益 https://member.bilibili.com/studio/convention/content?index=2-1",
+      "policy_verified_at": "2026-12-28",
+      "requires_human": true,
+      "updated_at": "2026-12-28"
+    }
+  ],
+  "open_rule_count": 3,
+  "locked_rule_count": 10,
+  "note": "This showcase pack ships 9 of 35 rules. The full pack (including every locked id listed in docs/public-pack.md) is served via the metered gateway."
+}

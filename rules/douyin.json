@@ -1,0 +1,117 @@
+{
+  "platform": "douyin",
+  "display_name": "抖音 / Douyin",
+  "rule_pack": "2026.12.1",
+  "policy_sources": [
+    {
+      "doc": "DY-CONVENTION",
+      "title": "抖音社区自律公约",
+      "source_hint": "App 内：我 → 设置 → 社区规范 ｜ 抖音安全中心",
+      "verified_at": null
+    },
+    {
+      "doc": "DY-AD",
+      "title": "抖音电商内容与广告规范",
+      "source_hint": "抖音电商学习中心 / 创作者中心公告",
+      "verified_at": null
+    }
+  ],
+  "rules": [
+    {
+      "id": "dy.finance.guarantee",
+      "category": "financial",
+      "severity": "critical",
+      "action": "block",
+      "label": "收益承诺 / 荐股带单",
+      "label_en": "Guaranteed return or stock recommendation",
+      "rationale": "保本、稳赚、零风险、躺赚、年化X% 属《广告法》第二十五条明令禁止的收益保证性承诺；荐股带单另涉非法证券投资咨询。",
+      "detect": {
+        "keywords": [
+          "保本",
+          "稳赚",
+          "带单",
+          "荐股",
+          "内部消息",
+          "月入十万",
+          "躺赚",
+          "零风险"
+        ],
+        "regex": [
+          "(?:年化|月化)\\s*\\d+\\s*%"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "删掉收益数字与「内部消息」，改为产品机制说明 + 风险提示；荐股需持牌主体。",
+      "policy_ref": "ADLAW#第二十五条（一）招商等有投资回报预期的广告不得对未来效果、收益作保证性承诺，不得明示或暗示保本、无风险或保收益",
+      "policy_source_hint": "《中华人民共和国广告法》第二十五条 https://www.samr.gov.cn:8007/zw/zfxxgk/fdzdgknr/fgs/art/2023/art_5474cf75173c45d6a0379730fb4e8d97.html",
+      "policy_verified_at": "2026-12-28",
+      "requires_human": true,
+      "updated_at": "2026-12-28",
+      "basis_type": "law"
+    },
+    {
+      "id": "dy.ai.labeling",
+      "category": "ai_labeling",
+      "severity": "medium",
+      "action": "warn",
+      "label": "AI 数字人 / 深度合成未标识",
+      "label_en": "Unlabeled AI avatar or deep synthesis",
+      "rationale": "数字人口播、换脸、虚拟主播未标识，违反《标识办法》第十条的主动声明义务；删除/隐匿标识另违反《深度合成规定》第十八条。",
+      "detect": {
+        "keywords": [
+          "数字人",
+          "AI 口播",
+          "AI生成",
+          "换脸",
+          "虚拟主播",
+          "deepfake"
+        ],
+        "exclude_regex": [
+          "已?标注",
+          "#AI"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "开启平台 AI 标识或在画面角标注明「AI 生成」，避免用真人姓名/形象。",
+      "policy_ref": "AILABEL#第十条 用户发布生成合成内容应主动声明并使用平台标识功能（标识要求见《深度合成规定》第十七条）",
+      "policy_source_hint": "《人工智能生成合成内容标识办法》第十条 https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm ；《互联网信息服务深度合成管理规定》第十七条 https://www.cac.gov.cn/2022-12/11/c_1672221949354811.htm",
+      "policy_verified_at": "2026-12-28",
+      "updated_at": "2026-12-28",
+      "basis_type": "law"
+    },
+    {
+      "id": "dy.ad.undisclosed",
+      "category": "sensitive_industry",
+      "severity": "medium",
+      "action": "review",
+      "label": "商业推广未声明",
+      "label_en": "Undisclosed commercial promotion",
+      "rationale": "商单、恰饭、品牌方送的、合作款属商业推广，未标“广告”即构成广告不可识别，2024 年已有抖音短视频因此被市场监管处罚的公开案例。",
+      "detect": {
+        "keywords": [
+          "恰饭",
+          "商单",
+          "品牌方送的",
+          "合作款",
+          "推广"
+        ],
+        "exclude_regex": [
+          "#广告",
+          "#商业推广",
+          "已?报备",
+          "赞助"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "在标题或首屏标明「广告/合作」，并走平台商单报备流程。",
+      "policy_ref": "IADREG#第九条 通过知识介绍、体验分享、消费测评推销商品并附加购物链接的，须显著标明“广告”",
+      "policy_source_hint": "《互联网广告管理办法》第九条 https://scjgj.wuhan.gov.cn/zwgk_65/fdzdgk/qtzdgk/scgzbz/202411/t20241129_2491636.shtml",
+      "policy_verified_at": "2026-12-28",
+      "updated_at": "2026-12-28",
+      "basis_type": "law"
+    }
+  ],
+  "open_rule_count": 3,
+  "locked_rule_count": 8,
+  "note": "This showcase pack ships 9 of 35 rules. The full pack (including every locked id listed in docs/public-pack.md) is served via the metered gateway."
+}

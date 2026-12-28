@@ -1,0 +1,146 @@
+{
+  "platform": "xiaohongshu",
+  "display_name": "小红书 / RED",
+  "rule_pack": "2026.12.1",
+  "policy_sources": [
+    {
+      "doc": "XHS-COMMUNITY",
+      "title": "小红书社区公约",
+      "source_hint": "App 内：我 → 设置 → 关于小红书 → 社区公约",
+      "verified_at": null
+    },
+    {
+      "doc": "XHS-MEDICAL",
+      "title": "医疗健康与化妆品类内容规范",
+      "source_hint": "小红书创作者中心公告（站内）",
+      "verified_at": null
+    },
+    {
+      "doc": "ADLAW",
+      "title": "中华人民共和国广告法（2021 修正）",
+      "source_hint": "国家市场监督管理总局公布全文：samr.gov.cn（第九条为广告内容禁止情形），2021-04-29 第二次修正",
+      "verified_at": "2026-12-28"
+    },
+    {
+      "doc": "DRUGLAW",
+      "title": "中华人民共和国药品管理法（2019 修订）",
+      "source_hint": "国家药品监督管理局公布全文：nmpa.gov.cn/xxgk/fgwj/flxzhfg/20190827083801685.html（第六十一条为网络销售药品）",
+      "verified_at": "2026-12-28"
+    },
+    {
+      "doc": "PIPL",
+      "title": "中华人民共和国个人信息保护法",
+      "source_hint": "中国人大网公布全文：npc.gov.cn/npc/c2/c30834/202108/t20210820_313088.html（第二十五、二十八条）",
+      "verified_at": "2026-12-28"
+    },
+    {
+      "doc": "MINORREG",
+      "title": "未成年人网络保护条例（2024 施行）",
+      "source_hint": "国家行政法规库：xzfg.moj.gov.cn/front/law/detail?LawID=1694（第二十三、二十四条）",
+      "verified_at": "2026-12-28"
+    }
+  ],
+  "rules": [
+    {
+      "id": "xhs.claim.absolute",
+      "category": "absolute_claim",
+      "severity": "high",
+      "action": "block",
+      "label": "绝对化用语",
+      "label_en": "Absolute / superlative wording",
+      "rationale": "广告中使用「国家级」「最高级」「最佳」以及「最」「第一」「唯一」等绝对化表述，缺乏依据即违法——法律位阶高于平台公约。",
+      "detect": {
+        "keywords": [
+          "最好",
+          "最强",
+          "国家级",
+          "最高级",
+          "最佳",
+          "第一品牌",
+          "唯一",
+          "顶级",
+          "100%",
+          "史上最",
+          "全网最低"
+        ],
+        "regex": [
+          "(?:最|全网最)(?:好|强|便宜|有效|安全)"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "改为可举证的相对描述，例如「在同类中偏高」，或补上测试来源与样本量。",
+      "policy_ref": "ADLAW#第九条（三）使用“国家级”“最高级”“最佳”等用语",
+      "policy_source_hint": "《中华人民共和国广告法》（2021 修正）第九条 · 市场监管总局公布全文 samr.gov.cn/zw/zfxxgk/fdzdgknr/fgs/art/2023/art_5474cf75173c45d6a0379730fb4e8d97.html",
+      "policy_verified_at": "2026-12-28",
+      "basis_type": "law",
+      "updated_at": "2026-12-28"
+    },
+    {
+      "id": "xhs.contraband.trade",
+      "category": "contraband",
+      "severity": "critical",
+      "action": "block",
+      "label": "违禁品 / 处方药交易",
+      "label_en": "Prohibited goods trade",
+      "rationale": "处方药（网络销售需处方与资质）、麻醉药品、精神药品、医疗用毒性药品（如肉毒素）等国家特殊管理药品，法律明令不得在网络上销售；代开处方、代购、走私药品同属违法。",
+      "detect": {
+        "keywords": [
+          "代购处方药",
+          "处方药出售",
+          "处方药代购",
+          "肉毒素代购",
+          "代开处方",
+          "麻醉药品",
+          "精神药品",
+          "走私药品"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "整段删除；如为科普，需去掉任何交易、代购、价格信息。",
+      "policy_ref": "DRUGLAW#第六十一条 疫苗血液制品麻醉药品精神药品医疗用毒性药品放射性药品药品类易制毒化学品不得在网络上销售",
+      "policy_source_hint": "《药品管理法》（2019 修订）第五章 药品经营 nmpa.gov.cn（搜索「第六十一条 网络销售」）",
+      "policy_verified_at": "2026-12-28",
+      "basis_type": "law",
+      "requires_human": true,
+      "updated_at": "2026-12-28"
+    },
+    {
+      "id": "xhs.privacy.leak",
+      "category": "privacy",
+      "severity": "medium",
+      "action": "review",
+      "label": "个人隐私信息明示",
+      "label_en": "Exposed personal data",
+      "rationale": "身份证号属「特定身份」，病历/诊断报告属「医疗健康」，工资流水属「金融账户」，均为敏感个人信息；公开他人此类信息须取得单独同意，否则违法。",
+      "detect": {
+        "regex": [
+          "\\d{17}[\\dXx]",
+          "1[3-9]\\d{9}"
+        ],
+        "keywords": [
+          "病历",
+          "诊断报告",
+          "身份证号",
+          "家庭住址",
+          "工资流水"
+        ],
+        "exclude_regex": [
+          "已?打码",
+          "已?脱敏",
+          "示例图"
+        ],
+        "case_sensitive": false
+      },
+      "suggestion": "打码或删除；涉及病历的科普请用脱敏示例图。",
+      "policy_ref": "PIPL#第二十五条 不得公开处理的个人信息-第二十八条 敏感个人信息（特定身份/医疗健康/金融账户）",
+      "policy_source_hint": "《个人信息保护法》第二章 npc.gov.cn（第二十五、二十八条）",
+      "policy_verified_at": "2026-12-28",
+      "basis_type": "law",
+      "requires_human": true,
+      "updated_at": "2026-12-28"
+    }
+  ],
+  "open_rule_count": 3,
+  "locked_rule_count": 8,
+  "note": "This showcase pack ships 9 of 35 rules. The full pack (including every locked id listed in docs/public-pack.md) is served via the metered gateway."
+}

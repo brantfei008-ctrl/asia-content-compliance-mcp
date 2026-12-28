@@ -1,0 +1,252 @@
+/**
+ * Gateway: HTTP MCP endpoint + API-key auth + monthly quota.
+ *
+ * Why it exists: the MCP body must not hardcode quotas. The stdio build stays
+ * free for developers (word of mouth), while this HTTP layer meters calls per
+ * key so the paid tiers are enforceable without forking the rule engine.
+ *
+ * Routes:
+ *   POST /mcp    MCP Streamable HTTP (requires Authorization: Bearer <key>)
+ *   GET  /usage  quota snapshot for the presented key
+ *   GET  /health unauthenticated liveness + rule pack version
+ *
+ * Data files (never committed, see .gitignore):
+ *   gateway-data/keys.json   [{ id, name, plan, monthly_quota, hash, ... }]
+ *   gateway-data/usage.json  { "<keyId>": { "<YYYY-MM>": used } }
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { createServer } from "./server.js";
+import { allPacks } from "./rules.js";
+
+const PORT = Number(process.env.GATEWAY_PORT ?? 8787);
+const HOST = process.env.GATEWAY_HOST ?? "127.0.0.1";
+const DATA_DIR = process.env.GATEWAY_DATA_DIR ?? join(process.cwd(), "gateway-data");
+
+const PLAN_QUOTA: Record<string, number> = {
+  free: Number(process.env.GATEWAY_FREE_QUOTA ?? 50),
+  pro: Number(process.env.GATEWAY_PRO_QUOTA ?? 3000),
+  enterprise: Number(process.env.GATEWAY_ENTERPRISE_QUOTA ?? 50000),
+};
+
+type KeyRecord = {
+  id: string;
+  name: string;
+  plan: string;
+  monthly_quota: number;
+  hash: string;
+  created_at: string;
+  revoked_at?: string;
+};
+
+const KEYS_PATH = join(DATA_DIR, "keys.json");
+const USAGE_PATH = join(DATA_DIR, "usage.json");
+
+function ensureDataDir() {
+  if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function loadKeys(): KeyRecord[] {
+  ensureDataDir();
+  if (!existsSync(KEYS_PATH)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(KEYS_PATH, "utf8")) as { keys?: KeyRecord[] };
+    return parsed.keys ?? [];
+  } catch {
+    return [];
+  }
+}
+
+type UsageStore = Record<string, Record<string, number>>;
+
+function loadUsage(): UsageStore {
+  ensureDataDir();
+  if (!existsSync(USAGE_PATH)) return {};
+  try {
+    return JSON.parse(readFileSync(USAGE_PATH, "utf8")) as UsageStore;
+  } catch {
+    return {};
+  }
+}
+
+function saveUsage(usage: UsageStore) {
+  ensureDataDir();
+  writeFileSync(USAGE_PATH, JSON.stringify(usage, null, 2) + "\n", "utf8");
+}
+
+const monthKey = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+
+function hashKey(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
+
+function authKey(req: IncomingMessage): KeyRecord | null {
+  const header = req.headers.authorization ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match) return null;
+  const digest = hashKey(match[1].trim());
+  const key = loadKeys().find((k) => k.hash === digest && !k.revoked_at);
+  return key ?? null;
+}
+
+function quotaState(key: KeyRecord) {
+  const usage = loadUsage();
+  const month = monthKey();
+  const used = usage[key.id]?.[month] ?? 0;
+  const limit = key.monthly_quota > 0 ? key.monthly_quota : PLAN_QUOTA[key.plan] ?? PLAN_QUOTA.free;
+  return { usage, month, used, limit, remaining: Math.max(0, limit - used) };
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
+  res.end(payload);
+}
+
+/** JSON-RPC error shaped response for quota violations, so clients surface a real message. */
+function quotaErrorBody(id: unknown, state: { plan?: string; limit: number; used: number; month: string }) {
+  return {
+    jsonrpc: "2.0",
+    id: id ?? null,
+    error: {
+      code: -32000,
+      message: `monthly quota exceeded (${state.used}/${state.limit} for ${state.month}). Upgrade the plan or wait for the next billing month.`,
+      data: { reason: "quota_exceeded", limit: state.limit, used: state.used, period: state.month },
+    },
+  };
+}
+
+function parseRpc(body: string): { method?: string; id?: unknown } {
+  try {
+    const parsed = JSON.parse(body) as { method?: string; id?: unknown } | Array<{ method?: string; id?: unknown }>;
+    if (Array.isArray(parsed)) {
+      const call = parsed.find((m) => m?.method === "tools/call");
+      return { method: call ? "tools/call" : parsed[0]?.method, id: call?.id ?? parsed[0]?.id };
+    }
+    return { method: parsed?.method, id: parsed?.id };
+  } catch {
+    return {};
+  }
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function handleMcp(req: IncomingMessage, res: ServerResponse) {
+  const key = authKey(req);
+  if (!key) {
+    sendJson(res, 401, {
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32001, message: "missing or invalid API key (Authorization: Bearer <key>)" },
+    }, { "WWW-Authenticate": 'Bearer realm="asia-content-compliance"' });
+    return;
+  }
+
+  const raw = await readBody(req);
+  const rpc = parseRpc(raw);
+
+  // Meter only real tool executions; initialize/tools-list stay free so clients
+  // can handshake and inspect coverage before spending quota.
+  if (rpc.method === "tools/call") {
+    const state = quotaState(key);
+    if (state.used >= state.limit) {
+      console.error(`[gateway] quota exceeded key=${key.name} ${state.used}/${state.limit} ${state.month}`);
+      sendJson(res, 429, quotaErrorBody(rpc.id, { ...state, plan: key.plan }), {
+        "Retry-After": "3600",
+      });
+      return;
+    }
+    state.usage[key.id] = state.usage[key.id] ?? {};
+    state.usage[key.id][state.month] = state.used + 1;
+    saveUsage(state.usage);
+  }
+
+  // Stateless mode: a fresh server+transport per request, no session to leak.
+  const server = createServer();
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on("close", () => {
+    void transport.close();
+    void server.close();
+  });
+
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, raw ? JSON.parse(raw) : undefined);
+  } catch (err) {
+    console.error("[gateway] transport error:", err);
+    if (!res.headersSent) {
+      sendJson(res, 500, {
+        jsonrpc: "2.0",
+        id: rpc.id ?? null,
+        error: { code: -32603, message: "internal_error" },
+      });
+    }
+  }
+}
+
+function handleUsage(req: IncomingMessage, res: ServerResponse) {
+  const key = authKey(req);
+  if (!key) {
+    sendJson(res, 401, { error: "missing or invalid API key" });
+    return;
+  }
+  const state = quotaState(key);
+  sendJson(res, 200, {
+    key: key.name,
+    plan: key.plan,
+    period: state.month,
+    limit: state.limit,
+    used: state.used,
+    remaining: state.remaining,
+    rule_pack: allPacks()[0]?.rule_pack ?? null,
+  });
+}
+
+export function startGateway() {
+  const http = createHttpServer((req, res) => {
+    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    if (url.pathname === "/health") {
+      sendJson(res, 200, { ok: true, rule_pack: allPacks()[0]?.rule_pack ?? null, keys: loadKeys().length });
+      return;
+    }
+    if (url.pathname === "/usage") {
+      handleUsage(req, res);
+      return;
+    }
+    if (url.pathname === "/mcp") {
+      if (req.method !== "POST") {
+        sendJson(res, 405, { error: "method_not_allowed", hint: "POST JSON-RPC to /mcp" });
+        return;
+      }
+      void handleMcp(req, res);
+      return;
+    }
+    sendJson(res, 404, { error: "not_found", hint: "GET /health, GET /usage, POST /mcp" });
+  });
+
+  http.listen(PORT, HOST, () => {
+    console.error(`[gateway] listening on http://${HOST}:${PORT}  data=${DATA_DIR}`);
+    if (loadKeys().length === 0) {
+      console.error("[gateway] no keys found — run: npm run key:new -- --plan free --name demo");
+    }
+  });
+  return http;
+}
+
+/** Only auto-start when executed directly (tests import nothing from here). */
+if (process.argv[1] && /gateway\.(js|ts)$/.test(process.argv[1])) {
+  startGateway();
+}
+
+export { PLAN_QUOTA, monthKey, hashKey, randomUUID };
