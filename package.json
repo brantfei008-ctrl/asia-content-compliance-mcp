@@ -1,7 +1,7 @@
 {
   "name": "asia-content-compliance-mcp",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "description": "MCP server for 小红书 / 抖音 / B站 content compliance. 9 rules open here; 35 ship in the metered pack.",
   "type": "module",
@@ -23,7 +23,8 @@
     "mark:verified": "node scripts/mark-verified.mjs",
     "test": "tsc -p tsconfig.json && node tests/public-smoke.mjs",
     "gateway": "node dist/gateway.js",
-    "key:new": "node scripts/gateway-key.mjs"
+    "key:new": "node scripts/gateway-key.mjs",
+    "build:mcpb": "node scripts/build-mcpb.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
@@ -36,5 +37,6 @@
   },
   "engines": {
     "node": ">=18"
-  }
+  },
+  "mcpName": "io.github.brantfei008-ctrl/asia-content-compliance-mcp"
 }
