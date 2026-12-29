@@ -1,5 +1,9 @@
 # asia-content-compliance-mcp
 
+[![CI](https://github.com/brantfei008-ctrl/asia-content-compliance-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/brantfei008-ctrl/asia-content-compliance-mcp/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/asia-content-compliance-mcp)](https://www.npmjs.com/package/asia-content-compliance-mcp)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 MCP server that checks content against Chinese social-platform rules — 小红书 / 抖音 / B站 — and returns the cited clause for every hit, so a finding can be defended instead of guessed.
 
 **This repo is the showcase.** 9 of 35 rules are open (3 per platform). The full pack — 35 rules, every one verified against primary sources on 2026-12-28 — ships through the metered gateway. See [`docs/public-pack.md`](docs/public-pack.md) for the open rules and the list of locked ids.

@@ -15,28 +15,6 @@
     "NOTICE.md",
     "RULES-LICENSE.md"
   ],
-  "keywords": [
-    "mcp",
-    "mcp-server",
-    "model-context-protocol",
-    "content-compliance",
-    "chinese-social-media",
-    "xiaohongshu",
-    "douyin",
-    "bilibili"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/brantfei008-ctrl/asia-content-compliance-mcp.git"
-  },
-  "homepage": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp#readme",
-  "bugs": {
-    "url": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp/issues"
-  },
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org/",
-    "access": "public"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepare": "tsc -p tsconfig.json",
@@ -58,6 +36,28 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "content-compliance",
+    "chinese-social-media",
+    "xiaohongshu",
+    "douyin",
+    "bilibili"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brantfei008-ctrl/asia-content-compliance-mcp.git"
+  },
+  "homepage": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   },
   "mcpName": "io.github.brantfei008-ctrl/asia-content-compliance-mcp"
 }

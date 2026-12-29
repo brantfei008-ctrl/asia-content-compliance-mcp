@@ -1,0 +1,43 @@
+name: Publish to npm
+
+# Trusted Publishing (OIDC): no npm token is stored in this repo or in secrets.
+# Requires the package's "Trusted publisher" entry on npmjs.com to point at
+# this repo + this workflow file name (publish.yml). Node 22 ships npm 10.x,
+# and OIDC publishing needs npm >= 11.5.1, so the CLI is upgraded first.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run npm publish --dry-run instead of publishing"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: ensure npm >= 11.5.1 (OIDC publishing)
+        run: |
+          npm install -g npm@latest
+          npm --version
+      - run: npm ci
+      - run: npm test
+      - name: publish
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm publish --provenance --access public --dry-run
+          else
+            npm publish --provenance --access public
+          fi
