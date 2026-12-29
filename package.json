@@ -1,6 +1,6 @@
 {
   "name": "asia-content-compliance-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "description": "MCP server for Xiaohongshu (RED), Douyin and Bilibili content compliance. Every finding returns the cited clause. 9 rules open here, 35 in the metered pack.",
@@ -23,7 +23,8 @@
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
     "test": "tsc -p tsconfig.json && node tests/public-smoke.mjs",
     "gateway": "node dist/gateway.js",
-    "key:new": "node scripts/gateway-key.mjs"
+    "key:new": "node scripts/gateway-key.mjs",
+    "traction": "node scripts/traction.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
