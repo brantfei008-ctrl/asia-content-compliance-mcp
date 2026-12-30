@@ -37,6 +37,19 @@ node dist/index.js        # stdio MCP server
 npm test                  # 16 assertions on the public pack
 ```
 
+## Paid licence verification (optional, off by default)
+
+The stdio server needs no licence. If you run the metered gateway (`node dist/gateway.js`) and sell keys through a merchant-of-record, it can verify a paid key against the provider instead of a local key file. With no `CREEM_API_KEY` set, the gateway never contacts anything and only accepts keys from `gateway-data/keys.json`.
+
+```bash
+CREEM_API_KEY=...            # enables verification
+CREEM_PRODUCT_ID=prod_...    # reject keys issued for another product
+CREEM_PLAN=pro               # plan granted to a valid key
+CREEM_CACHE_SECONDS=600      # validation cache
+```
+
+Verified keys are metered per key and are never written back to `keys.json`.
+
 ## License
 
 Code MIT (`LICENSE`, unmodified MIT text so GitHub labels this repo **MIT license**). Rule pack and citations under `RULES-LICENSE.md` — evaluation and non-commercial use only; charging for checks, embedding in a paid product, or republishing the pack needs a commercial license. The split is explained in `NOTICE.md`.

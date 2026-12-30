@@ -32,6 +32,85 @@ const PLAN_QUOTA: Record<string, number> = {
   enterprise: Number(process.env.GATEWAY_ENTERPRISE_QUOTA ?? 50000),
 };
 
+/**
+ * Paid licence verification (Creem). This is the only part of the gateway that
+ * talks to a payment provider:
+ *   - local keys.json keeps working for hand-issued keys (demo/enterprise)
+ *   - a key that is not in keys.json is verified against Creem, then cached
+ * Disabled unless CREEM_API_KEY is set, so the open-source build never phones home.
+ *
+ * Env:
+ *   CREEM_API_KEY            required to enable; server-side API key (never ship to clients)
+ *   CREEM_API_URL            default https://api.creem.io/v1/licenses/validate
+ *   CREEM_PRODUCT_ID         optional: reject keys issued for another product
+ *   CREEM_PLAN               plan granted to a valid key, default "pro"
+ *   CREEM_CACHE_SECONDS      validation cache TTL, default 600
+ */
+const CREEM = {
+  apiKey: process.env.CREEM_API_KEY ?? "",
+  apiUrl: process.env.CREEM_API_URL ?? "https://api.creem.io/v1/licenses/validate",
+  productId: process.env.CREEM_PRODUCT_ID ?? "",
+  plan: process.env.CREEM_PLAN ?? "pro",
+  cacheMs: Number(process.env.CREEM_CACHE_SECONDS ?? 600) * 1000,
+};
+
+type LicenseAnswer = { ok: boolean; reason?: string; plan?: string };
+
+const licenseCache = new Map<string, { answer: LicenseAnswer; expiresAt: number }>();
+
+/** Creem keys are 5 groups of 5 uppercase chars; anything else is a local key. */
+function looksLikeLicenseKey(raw: string): boolean {
+  return /^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$/.test(raw.trim().toUpperCase());
+}
+
+async function verifyLicense(raw: string): Promise<LicenseAnswer> {
+  if (!CREEM.apiKey) return { ok: false, reason: "license_verification_not_configured" };
+
+  const cacheKey = hashKey(raw);
+  const hit = licenseCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return hit.answer;
+
+  try {
+    const res = await fetch(CREEM.apiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": CREEM.apiKey },
+      body: JSON.stringify({ key: raw.trim().toUpperCase() }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    // 429 / 5xx say nothing about the licence: keep the last answer, allow the call.
+    if (res.status === 429 || res.status >= 500) {
+      return hit ? hit.answer : { ok: true, reason: "provider_unavailable_allow", plan: CREEM.plan };
+    }
+    if (res.status === 404) {
+      const answer = { ok: false, reason: "license_not_found" };
+      licenseCache.set(cacheKey, { answer, expiresAt: Date.now() + CREEM.cacheMs });
+      return answer;
+    }
+    if (!res.ok) return { ok: false, reason: `license_check_failed_${res.status}` };
+
+    const body = (await res.json()) as {
+      status?: string;
+      product_id?: string;
+      productId?: string;
+    };
+    const productId = body.product_id ?? body.productId ?? "";
+    if (body.status !== "active") return { ok: false, reason: `license_${body.status ?? "unknown"}` };
+    if (CREEM.productId && productId && productId !== CREEM.productId) {
+      const answer = { ok: false, reason: "license_for_other_product" };
+      licenseCache.set(cacheKey, { answer, expiresAt: Date.now() + CREEM.cacheMs });
+      return answer;
+    }
+
+    const answer = { ok: true, reason: "license_active", plan: CREEM.plan };
+    licenseCache.set(cacheKey, { answer, expiresAt: Date.now() + CREEM.cacheMs });
+    return answer;
+  } catch {
+    // Network failure: do not lock a paying customer out, keep the last answer.
+    return hit ? hit.answer : { ok: true, reason: "provider_unreachable_allow", plan: CREEM.plan };
+  }
+}
+
 type KeyRecord = {
   id: string;
   name: string;
@@ -87,9 +166,45 @@ function authKey(req: IncomingMessage): KeyRecord | null {
   const header = req.headers.authorization ?? "";
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   if (!match) return null;
-  const digest = hashKey(match[1].trim());
+  const raw = match[1].trim();
+  const digest = hashKey(raw);
   const key = loadKeys().find((k) => k.hash === digest && !k.revoked_at);
   return key ?? null;
+}
+
+/**
+ * Resolve a bearer token to a key record: local keys first, then a paid licence
+ * verified against the payment provider. Async because verification is.
+ */
+async function resolveKey(raw: string): Promise<KeyRecord | null> {
+  const digest = hashKey(raw);
+  const local = loadKeys().find((k) => k.hash === digest && !k.revoked_at);
+  if (local) return local;
+
+  if (!looksLikeLicenseKey(raw)) return null;
+  const answer = await verifyLicense(raw);
+  if (!answer.ok) {
+    console.error(`[gateway] licence rejected reason=${answer.reason}`);
+    return null;
+  }
+
+  // Synthesised record: not persisted to keys.json, identified by the key digest
+  // so usage counters stay per-licence. Quota comes from the plan.
+  const plan = answer.plan ?? CREEM.plan;
+  return {
+    id: `lic-${digest.slice(0, 16)}`,
+    name: `creem:${plan}`,
+    plan,
+    monthly_quota: PLAN_QUOTA[plan] ?? PLAN_QUOTA.pro,
+    hash: digest,
+    created_at: new Date().toISOString(),
+  };
+}
+
+function authHeader(req: IncomingMessage): string | null {
+  const header = req.headers.authorization ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : null;
 }
 
 function quotaState(key: KeyRecord) {
@@ -143,7 +258,8 @@ async function readBody(req: IncomingMessage): Promise<string> {
 }
 
 async function handleMcp(req: IncomingMessage, res: ServerResponse) {
-  const key = authKey(req);
+  const token = authHeader(req);
+  const key = token ? await resolveKey(token) : null;
   if (!key) {
     sendJson(res, 401, {
       jsonrpc: "2.0",
@@ -195,8 +311,9 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
-function handleUsage(req: IncomingMessage, res: ServerResponse) {
-  const key = authKey(req);
+async function handleUsage(req: IncomingMessage, res: ServerResponse) {
+  const token = authHeader(req);
+  const key = token ? await resolveKey(token) : null;
   if (!key) {
     sendJson(res, 401, { error: "missing or invalid API key" });
     return;
@@ -217,11 +334,16 @@ export function startGateway() {
   const http = createHttpServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     if (url.pathname === "/health") {
-      sendJson(res, 200, { ok: true, rule_pack: allPacks()[0]?.rule_pack ?? null, keys: loadKeys().length });
+      sendJson(res, 200, {
+        ok: true,
+        rule_pack: allPacks()[0]?.rule_pack ?? null,
+        keys: loadKeys().length,
+        license_verification: CREEM.apiKey ? "creem" : "off",
+      });
       return;
     }
     if (url.pathname === "/usage") {
-      handleUsage(req, res);
+      void handleUsage(req, res);
       return;
     }
     if (url.pathname === "/mcp") {
