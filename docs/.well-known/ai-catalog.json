@@ -1,0 +1,26 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "China Platform Compliance",
+    "identifier": "https://yipuai.work/",
+    "documentationUrl": "https://yipuai.work/"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:yipuai.work:asia-content-compliance:mcp",
+      "type": "application/mcp-server-card+json",
+      "displayName": "China Platform Compliance",
+      "description": "Pre-publication checks for Xiaohongshu, Douyin and Bilibili posts, with the cited clause for every hit.",
+      "tags": [
+        "xiaohongshu",
+        "douyin",
+        "bilibili",
+        "content-compliance",
+        "china",
+        "social-media"
+      ],
+      "version": "0.1.6",
+      "url": "https://hgmcp-gateway.fly.dev/mcp/server-card"
+    }
+  ]
+}

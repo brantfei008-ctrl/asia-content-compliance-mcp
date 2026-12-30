@@ -1,6 +1,6 @@
 {
   "name": "asia-content-compliance-mcp",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "description": "MCP server for Xiaohongshu (RED), Douyin and Bilibili content compliance. Every finding returns the cited clause. 9 rules open here, 35 in the metered pack.",

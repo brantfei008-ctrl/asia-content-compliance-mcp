@@ -330,9 +330,45 @@ async function handleUsage(req: IncomingMessage, res: ServerResponse) {
   });
 }
 
+/** SEP-2127 Server Card: what a client reads before it connects. Served at /mcp/server-card. */
+const PKG_VERSION = (() => {
+  try {
+    return (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: string }).version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+})();
+
+const SERVER_CARD = {
+  $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  name: "io.github.brantfei008-ctrl/asia-content-compliance-mcp",
+  title: "China Platform Compliance",
+  description: "Checks Xiaohongshu, Douyin and Bilibili posts against cited rules and returns the clause.",
+  version: PKG_VERSION,
+  websiteUrl: "https://yipuai.work/",
+  repository: { url: "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp", source: "github" },
+  remotes: [
+    {
+      type: "streamable-http",
+      url: "https://hgmcp-gateway.fly.dev/mcp",
+      supportedProtocolVersions: ["2025-06-18"],
+      headers: [{ name: "Authorization", isRequired: true, isSecret: true }],
+    },
+  ],
+};
+
 export function startGateway() {
   const http = createHttpServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    if (url.pathname === "/server-card" || url.pathname === "/mcp/server-card") {
+      res.writeHead(200, {
+        "Content-Type": "application/mcp-server-card+json; charset=utf-8",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "public, max-age=3600",
+      });
+      res.end(JSON.stringify(SERVER_CARD, null, 2));
+      return;
+    }
     if (url.pathname === "/health") {
       sendJson(res, 200, {
         ok: true,

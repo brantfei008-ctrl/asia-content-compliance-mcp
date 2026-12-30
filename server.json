@@ -7,12 +7,12 @@
     "url": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp",
     "source": "github"
   },
-  "version": "0.1.5",
+  "version": "0.1.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "asia-content-compliance-mcp",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "transport": {
         "type": "stdio"
       }
