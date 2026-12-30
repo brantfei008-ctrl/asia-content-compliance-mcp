@@ -37,6 +37,22 @@ node dist/index.js        # stdio MCP server
 npm test                  # 16 assertions on the public pack
 ```
 
+## Use it remotely (no install, Pro licence)
+
+```json
+{
+  "mcpServers": {
+    "china-platform-compliance": {
+      "type": "streamable-http",
+      "url": "https://hgmcp-gateway.fly.dev/mcp",
+      "headers": { "Authorization": "Bearer PRO-XXXXX-XXXXX-XXXXX-XXXXX" }
+    }
+  }
+}
+```
+
+The remote endpoint runs the full 35-rule pack behind the metered gateway: a licence key from the product site is required, and every call is counted against the plan quota. Without a valid licence the endpoint answers `401` — it is not an open proxy.
+
 ## Paid licence verification (optional, off by default)
 
 The stdio server needs no licence. If you run the metered gateway (`node dist/gateway.js`) and sell keys through a merchant-of-record, it can verify a paid key against the provider instead of a local key file. With no `CREEM_API_KEY` set, the gateway never contacts anything and only accepts keys from `gateway-data/keys.json`.

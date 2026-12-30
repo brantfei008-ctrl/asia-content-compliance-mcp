@@ -7,15 +7,21 @@
     "url": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp",
     "source": "github"
   },
-  "version": "0.1.4",
+  "version": "0.1.5",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "asia-content-compliance-mcp",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "transport": {
         "type": "stdio"
       }
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://hgmcp-gateway.fly.dev/mcp"
     }
   ]
 }
