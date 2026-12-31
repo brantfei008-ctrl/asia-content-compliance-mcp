@@ -64,6 +64,8 @@ const WEB = {
   maxTextChars: Number(process.env.GATEWAY_CHECK_MAX_CHARS ?? 8000),
   anonPerDay: Number(process.env.GATEWAY_ANON_DAILY ?? 3),
   signupPerDay: Number(process.env.GATEWAY_SIGNUP_DAILY ?? 1),
+  recoverPerDay: Number(process.env.GATEWAY_RECOVER_DAILY ?? 2),
+  recoverIpPerDay: Number(process.env.GATEWAY_RECOVER_IP_DAILY ?? 5),
   origins: new Set(
     (process.env.GATEWAY_ALLOWED_ORIGINS ??
       "https://yipuai.work,https://www.yipuai.work,https://brantfei008-ctrl.github.io")
@@ -72,6 +74,93 @@ const WEB = {
       .filter(Boolean),
   ),
 };
+
+/**
+ * Key delivery by mail. Off unless RESEND_API_KEY is set, so a gateway with no
+ * mail provider keeps handing keys back inline instead of losing the visitor.
+ * GATEWAY_MAIL_ENDPOINT exists so tests can point it at a local stub.
+ */
+const MAIL = {
+  apiKey: process.env.RESEND_API_KEY ?? "",
+  endpoint: process.env.GATEWAY_MAIL_ENDPOINT ?? "https://api.resend.com/emails",
+  from: process.env.MAIL_FROM ?? "China Platform Compliance <noreply@yipuai.work>",
+  replyTo: process.env.MAIL_REPLY_TO ?? "support@yipuai.work",
+  site: (process.env.GATEWAY_SITE_URL ?? "https://yipuai.work").replace(/\/+$/, ""),
+};
+
+const mailEnabled = () => MAIL.apiKey.length > 0;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function keyEmail(raw: string, kind: "new" | "recover") {
+  const cfg = `{
+  "mcpServers": {
+    "china-platform-compliance": {
+      "type": "streamable-http",
+      "url": "https://hgmcp-gateway.fly.dev/mcp",
+      "headers": { "Authorization": "Bearer ${raw}" }
+    }
+  }
+}`;
+  const lead =
+    kind === "new"
+      ? "Here is your free China Platform Compliance key."
+      : "Here is a replacement key. The previous one has been revoked.";
+  const text = [
+    lead,
+    "",
+    raw,
+    "",
+    `Free plan: ${WEB.freeQuota} checks per month, refilled on the 1st.`,
+    "Endpoint: https://hgmcp-gateway.fly.dev/mcp",
+    "",
+    "MCP client config:",
+    cfg,
+    "",
+    `Lost it again? Ask for a replacement with this same email: ${MAIL.site}/free-key.html`,
+    `The 9 open rules are documented here: ${MAIL.site}/rules/`,
+    "",
+    "Every call is counted against the plan; this endpoint is not an open proxy. Reply to this mail for support.",
+  ].join("\n");
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = `<div style="font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111">
+<p>${lead}</p>
+<p style="font:600 16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#f4f5f7;padding:14px 16px;border-radius:8px;word-break:break-all">${esc(raw)}</p>
+<p>Free plan: <strong>${WEB.freeQuota} checks per month</strong>, refilled on the 1st. Endpoint <code>https://hgmcp-gateway.fly.dev/mcp</code>.</p>
+<p style="margin:18px 0 6px"><strong>MCP client config</strong></p>
+<pre style="background:#f4f5f7;padding:14px 16px;border-radius:8px;overflow:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace">${esc(cfg)}</pre>
+<p>Lost it again? Ask for a replacement with the same email at <a href="${MAIL.site}/free-key.html">${MAIL.site}/free-key.html</a>.</p>
+<p style="color:#555">Open rules: <a href="${MAIL.site}/rules/">${MAIL.site}/rules/</a>. Every call is metered; reply to this mail for support.</p>
+</div>`;
+  return { text, html };
+}
+
+async function sendKeyEmail(to: string, raw: string, kind: "new" | "recover"): Promise<boolean> {
+  if (!mailEnabled()) return false;
+  const { text, html } = keyEmail(raw, kind);
+  try {
+    const res = await fetch(MAIL.endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${MAIL.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        from: MAIL.from,
+        to: [to],
+        reply_to: MAIL.replyTo,
+        subject: kind === "new" ? "Your free China Platform Compliance key" : "Your replacement China Platform Compliance key",
+        text,
+        html,
+      }),
+    });
+    if (!res.ok) {
+      console.error(`[gateway] mail rejected status=${res.status}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`[gateway] mail failed ${String(err)}`);
+    return false;
+  }
+}
 
 /** Per-IP daily counters. In-memory on purpose: the machine has one instance. */
 const dailyHits = new Map<string, { day: string; count: number }>();
@@ -329,6 +418,12 @@ function appendKey(record: KeyRecord) {
 
 const monthKey = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 
+/** Rewrite the whole key file. Used when keys are revoked, not appended. */
+function saveKeys(all: KeyRecord[]) {
+  ensureDataDir();
+  writeFileSync(KEYS_PATH, JSON.stringify({ keys: all }, null, 2) + "\n", "utf8");
+}
+
 function hashKey(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
@@ -437,9 +532,118 @@ async function handleFreeKey(req: IncomingMessage, res: ServerResponse) {
     sendJson(res, 405, { error: "method_not_allowed", hint: "POST { email? }" }, cors);
     return;
   }
+
+  let email = "";
+  try {
+    const body = JSON.parse((await readBody(req)) || "{}") as { email?: unknown };
+    if (typeof body.email === "string") email = body.email.trim().slice(0, 200);
+  } catch {
+    // an empty or malformed body still earns a key when mail is not configured
+  }
+  const emailOk = EMAIL_RE.test(email);
+
+  // With mail on, the key is only ever handed over by mail, so the address is
+  // required — and a typo must not burn the day's allowance for this IP.
+  if (mailEnabled() && !emailOk) {
+    sendJson(
+      res,
+      400,
+      { error: "email_required", hint: "Enter the email address that should receive the key. One key per address per day." },
+      cors,
+    );
+    return;
+  }
+
   const ip = clientIp(req);
   if (!underDailyCap(ip, "signup", WEB.signupPerDay)) {
-    sendJson(res, 429, { error: "rate_limited", hint: "You already claimed a key today. Email support@yipuai.work if you lost it." }, cors);
+    sendJson(
+      res,
+      429,
+      {
+        error: "rate_limited",
+        hint: emailOk
+          ? "One claim per day from this network. Ask for a replacement with your email if you lost the key."
+          : "You already claimed a key today. Email support@yipuai.work if you lost it.",
+        recover: emailOk ? "https://yipuai.work/free-key.html" : undefined,
+      },
+      cors,
+    );
+    return;
+  }
+
+  const raw = mintKey();
+  const record: KeyRecord = {
+    id: `free-${hashKey(raw).slice(0, 16)}`,
+    name: emailOk ? `web:${email}` : `web:${ip}`,
+    plan: "free",
+    monthly_quota: WEB.freeQuota,
+    hash: hashKey(raw),
+    created_at: new Date().toISOString(),
+    source: "web-signup",
+    ...(emailOk ? { email } : {}),
+  };
+  appendKey(record);
+
+  const mailed = emailOk ? await sendKeyEmail(email, raw, "new") : false;
+  console.error(
+    `[gateway] free key issued plan=free quota=${WEB.freeQuota} delivery=${mailed ? "email" : "inline"} email=${emailOk ? "yes" : "no"}`,
+  );
+
+  if (mailed) {
+    sendJson(
+      res,
+      200,
+      {
+        delivery: "email",
+        email,
+        plan: "free",
+        limit: WEB.freeQuota,
+        period: monthKey(),
+        endpoint: "https://hgmcp-gateway.fly.dev/mcp",
+        note: "Check your inbox — the key is in the mail. Keep that address: it is how you get a replacement.",
+      },
+      cors,
+    );
+    return;
+  }
+
+  // Mail off, or the provider refused. Never lose the visitor: hand the key over inline.
+  sendJson(
+    res,
+    200,
+    {
+      delivery: "inline",
+      key: raw,
+      plan: "free",
+      limit: WEB.freeQuota,
+      period: monthKey(),
+      endpoint: "https://hgmcp-gateway.fly.dev/mcp",
+      note: emailOk
+        ? "Mail delivery failed, so the key is shown here. Reopen this page with the same email to get a replacement."
+        : "The key is shown once. It refills to the full allowance on the 1st of each month.",
+    },
+    cors,
+  );
+}
+
+/**
+ * POST /free-key/recover — replacement key for an address that already has one.
+ * The old key is revoked only after the mail is accepted, so a mail outage can
+ * never leave a visitor without a working key.
+ */
+async function handleFreeKeyRecover(req: IncomingMessage, res: ServerResponse) {
+  const cors = corsHeaders(req);
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "method_not_allowed", hint: "POST { email }" }, cors);
+    return;
+  }
+  if (!mailEnabled()) {
+    sendJson(
+      res,
+      503,
+      { error: "mail_not_configured", hint: "Mail delivery is not enabled on this gateway. Email support@yipuai.work and we will reissue the key." },
+      cors,
+    );
     return;
   }
 
@@ -448,32 +652,77 @@ async function handleFreeKey(req: IncomingMessage, res: ServerResponse) {
     const body = JSON.parse((await readBody(req)) || "{}") as { email?: unknown };
     if (typeof body.email === "string") email = body.email.trim().slice(0, 200);
   } catch {
-    // an empty or malformed body still earns a key; email is optional
+    /* handled by the validation below */
+  }
+  if (!EMAIL_RE.test(email)) {
+    sendJson(res, 400, { error: "invalid_email", hint: "POST { \"email\": \"you@company.com\" }" }, cors);
+    return;
+  }
+
+  const ip = clientIp(req);
+  if (!underDailyCap(email.toLowerCase(), "recover", WEB.recoverPerDay)) {
+    sendJson(
+      res,
+      429,
+      { error: "rate_limited", hint: `Two replacements per address per day. Try tomorrow, or email ${MAIL.replyTo}.` },
+      cors,
+    );
+    return;
+  }
+  if (!underDailyCap(ip, "recover-ip", WEB.recoverIpPerDay)) {
+    sendJson(res, 429, { error: "rate_limited", hint: "Too many replacement requests from this network today." }, cors);
+    return;
+  }
+
+  const all = loadKeys();
+  const mine = all.filter((k) => k.email && k.email.toLowerCase() === email.toLowerCase() && !k.revoked_at);
+  if (mine.length === 0) {
+    sendJson(
+      res,
+      404,
+      { error: "not_found", hint: "No free key on file for that address. Claim one at https://yipuai.work/free-key.html" },
+      cors,
+    );
+    return;
   }
 
   const raw = mintKey();
-  const record: KeyRecord = {
+  if (!(await sendKeyEmail(email, raw, "recover"))) {
+    sendJson(
+      res,
+      502,
+      { error: "mail_failed", hint: `The mail could not be sent, so your old key is still active. Email ${MAIL.replyTo} and we will reissue.` },
+      cors,
+    );
+    return;
+  }
+
+  const now = new Date().toISOString();
+  for (const k of mine) k.revoked_at = now;
+  all.push({
     id: `free-${hashKey(raw).slice(0, 16)}`,
-    name: email ? `web:${email}` : `web:${ip}`,
+    name: `web:${email}`,
     plan: "free",
     monthly_quota: WEB.freeQuota,
     hash: hashKey(raw),
-    created_at: new Date().toISOString(),
-    source: "web-signup",
-    ...(email ? { email } : {}),
-  };
-  appendKey(record);
-  console.error(`[gateway] free key issued plan=free quota=${WEB.freeQuota} email=${email ? "yes" : "no"}`);
+    created_at: now,
+    source: "web-recover",
+    email,
+  });
+  saveKeys(all);
+  console.error(`[gateway] free key recovered rotated=${mine.length} plan=free`);
+
   sendJson(
     res,
     200,
     {
-      key: raw,
+      delivery: "email",
+      email,
+      rotated: mine.length,
       plan: "free",
       limit: WEB.freeQuota,
-      period: monthKey(),
       endpoint: "https://hgmcp-gateway.fly.dev/mcp",
-      note: "The key is shown once. It resets to the full allowance on the 1st of each month.",
+      note: "A replacement key is on its way. The previous key no longer works.",
     },
     cors,
   );
@@ -652,6 +901,14 @@ export function startGateway() {
         return;
       }
       void handleFreeKey(req, res);
+      return;
+    }
+    if (url.pathname === "/free-key/recover") {
+      if (req.method === "OPTIONS") {
+        sendJson(res, 204, {}, corsHeaders(req));
+        return;
+      }
+      void handleFreeKeyRecover(req, res);
       return;
     }
     if (url.pathname === "/check") {
