@@ -95,7 +95,10 @@ async function verifyLicense(raw: string): Promise<LicenseAnswer> {
       productId?: string;
     };
     const productId = body.product_id ?? body.productId ?? "";
-    if (body.status !== "active") return { ok: false, reason: `license_${body.status ?? "unknown"}` };
+    // "inactive" means the key is legit but no device has activated it yet — a fresh
+    // purchase looks exactly like this, so only expired/disabled keys are refused.
+    const usable = body.status === "active" || body.status === "inactive";
+    if (!usable) return { ok: false, reason: `license_${body.status ?? "unknown"}` };
     if (CREEM.productId && productId && productId !== CREEM.productId) {
       const answer = { ok: false, reason: "license_for_other_product" };
       licenseCache.set(cacheKey, { answer, expiresAt: Date.now() + CREEM.cacheMs });
