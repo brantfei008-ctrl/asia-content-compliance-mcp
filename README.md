@@ -58,13 +58,17 @@ The remote endpoint runs the full 35-rule pack behind the metered gateway: a lic
 The stdio server needs no licence. If you run the metered gateway (`node dist/gateway.js`) and sell keys through a merchant-of-record, it can verify a paid key against the provider instead of a local key file. With no `CREEM_API_KEY` set, the gateway never contacts anything and only accepts keys from `gateway-data/keys.json`.
 
 ```bash
-CREEM_API_KEY=...            # enables verification
-CREEM_PRODUCT_ID=prod_...    # reject keys issued for another product
-CREEM_PLAN=pro               # plan granted to a valid key
-CREEM_CACHE_SECONDS=600      # validation cache
+CREEM_API_KEY=...                        # enables verification
+CREEM_PRODUCTS=prod_a:pro,prod_b:audit   # accepted products and the plan each grants
+CREEM_PRODUCT_ID=prod_...                # single-product shorthand
+CREEM_PLAN=pro                           # plan for the shorthand, default pro
+GATEWAY_AUDIT_QUOTA=1000                 # one-time plan allowance, counted lifetime
+CREEM_CACHE_SECONDS=600                  # validation cache
 ```
 
-Verified keys are metered per key and are never written back to `keys.json`.
+Verified keys are metered per key and are never written back to `keys.json`. Products whose plan is
+listed in `GATEWAY_LIFETIME_PLANS` (default `audit`) get one non-refilling allowance instead of a
+monthly quota, so a one-time purchase cannot undercut the subscription.
 
 ## License
 

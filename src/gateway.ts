@@ -29,8 +29,22 @@ const DATA_DIR = process.env.GATEWAY_DATA_DIR ?? join(process.cwd(), "gateway-da
 const PLAN_QUOTA: Record<string, number> = {
   free: Number(process.env.GATEWAY_FREE_QUOTA ?? 50),
   pro: Number(process.env.GATEWAY_PRO_QUOTA ?? 3000),
+  audit: Number(process.env.GATEWAY_AUDIT_QUOTA ?? 1000),
   enterprise: Number(process.env.GATEWAY_ENTERPRISE_QUOTA ?? 50000),
 };
+
+/**
+ * Plans that are paid once and never refill: the quota is a one-off allowance
+ * counted against a single "lifetime" bucket instead of the current month.
+ * The one-time $299 audit belongs here — it must not reset every month, or a
+ * one-time price would undercut the monthly subscription.
+ */
+const LIFETIME_PLANS = new Set(
+  (process.env.GATEWAY_LIFETIME_PLANS ?? "audit")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
 
 /**
  * Paid licence verification (Creem). This is the only part of the gateway that
@@ -42,8 +56,9 @@ const PLAN_QUOTA: Record<string, number> = {
  * Env:
  *   CREEM_API_KEY            required to enable; server-side API key (never ship to clients)
  *   CREEM_API_URL            default https://api.creem.io/v1/licenses/validate
- *   CREEM_PRODUCT_ID         optional: reject keys issued for another product
- *   CREEM_PLAN               plan granted to a valid key, default "pro"
+ *   CREEM_PRODUCTS           "prod_a:pro,prod_b:audit" — accepted products and the plan each grants
+ *   CREEM_PRODUCT_ID         single-product shorthand for CREEM_PRODUCTS
+ *   CREEM_PLAN               plan for the single-product shorthand, default "pro"
  *   CREEM_CACHE_SECONDS      validation cache TTL, default 600
  */
 const CREEM = {
@@ -52,7 +67,23 @@ const CREEM = {
   productId: process.env.CREEM_PRODUCT_ID ?? "",
   plan: process.env.CREEM_PLAN ?? "pro",
   cacheMs: Number(process.env.CREEM_CACHE_SECONDS ?? 600) * 1000,
+  products: parseProducts(
+    process.env.CREEM_PRODUCTS ?? "",
+    process.env.CREEM_PRODUCT_ID ?? "",
+    process.env.CREEM_PLAN ?? "pro",
+  ),
 };
+
+/** "prod_a:pro,prod_b:audit" → product id → plan. Empty means "accept any product". */
+function parseProducts(raw: string, singleId: string, singlePlan: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const part of raw.split(",").map((s) => s.trim()).filter(Boolean)) {
+    const [id, plan] = part.split(":").map((s) => s.trim());
+    if (id) map.set(id, plan || singlePlan);
+  }
+  if (singleId && !map.has(singleId)) map.set(singleId, singlePlan);
+  return map;
+}
 
 type LicenseAnswer = { ok: boolean; reason?: string; plan?: string };
 
@@ -99,13 +130,16 @@ async function verifyLicense(raw: string): Promise<LicenseAnswer> {
     // purchase looks exactly like this, so only expired/disabled keys are refused.
     const usable = body.status === "active" || body.status === "inactive";
     if (!usable) return { ok: false, reason: `license_${body.status ?? "unknown"}` };
-    if (CREEM.productId && productId && productId !== CREEM.productId) {
+    if (CREEM.products.size > 0 && productId && !CREEM.products.has(productId)) {
       const answer = { ok: false, reason: "license_for_other_product" };
       licenseCache.set(cacheKey, { answer, expiresAt: Date.now() + CREEM.cacheMs });
       return answer;
     }
 
-    const answer = { ok: true, reason: "license_active", plan: CREEM.plan };
+    // Each accepted product grants its own plan, so a $299 audit key gets the
+    // audit allowance instead of the $49/month subscription quota.
+    const plan = (productId && CREEM.products.get(productId)) || CREEM.plan;
+    const answer = { ok: true, reason: "license_active", plan };
     licenseCache.set(cacheKey, { answer, expiresAt: Date.now() + CREEM.cacheMs });
     return answer;
   } catch {
@@ -212,10 +246,11 @@ function authHeader(req: IncomingMessage): string | null {
 
 function quotaState(key: KeyRecord) {
   const usage = loadUsage();
-  const month = monthKey();
-  const used = usage[key.id]?.[month] ?? 0;
+  // One-time plans count against a single bucket; subscriptions refill monthly.
+  const period = LIFETIME_PLANS.has(key.plan) ? "lifetime" : monthKey();
+  const used = usage[key.id]?.[period] ?? 0;
   const limit = key.monthly_quota > 0 ? key.monthly_quota : PLAN_QUOTA[key.plan] ?? PLAN_QUOTA.free;
-  return { usage, month, used, limit, remaining: Math.max(0, limit - used) };
+  return { usage, period, used, limit, remaining: Math.max(0, limit - used) };
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}) {
@@ -229,14 +264,15 @@ function sendJson(res: ServerResponse, status: number, body: unknown, extraHeade
 }
 
 /** JSON-RPC error shaped response for quota violations, so clients surface a real message. */
-function quotaErrorBody(id: unknown, state: { plan?: string; limit: number; used: number; month: string }) {
+function quotaErrorBody(id: unknown, state: { plan?: string; limit: number; used: number; period: string }) {
+  const window = state.period === "lifetime" ? "on this licence" : `for ${state.period}`;
   return {
     jsonrpc: "2.0",
     id: id ?? null,
     error: {
       code: -32000,
-      message: `monthly quota exceeded (${state.used}/${state.limit} for ${state.month}). Upgrade the plan or wait for the next billing month.`,
-      data: { reason: "quota_exceeded", limit: state.limit, used: state.used, period: state.month },
+      message: `quota exceeded (${state.used}/${state.limit} ${window}). Upgrade the plan or contact support.`,
+      data: { reason: "quota_exceeded", limit: state.limit, used: state.used, period: state.period },
     },
   };
 }
@@ -280,14 +316,14 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse) {
   if (rpc.method === "tools/call") {
     const state = quotaState(key);
     if (state.used >= state.limit) {
-      console.error(`[gateway] quota exceeded key=${key.name} ${state.used}/${state.limit} ${state.month}`);
+      console.error(`[gateway] quota exceeded key=${key.name} ${state.used}/${state.limit} ${state.period}`);
       sendJson(res, 429, quotaErrorBody(rpc.id, { ...state, plan: key.plan }), {
         "Retry-After": "3600",
       });
       return;
     }
     state.usage[key.id] = state.usage[key.id] ?? {};
-    state.usage[key.id][state.month] = state.used + 1;
+    state.usage[key.id][state.period] = state.used + 1;
     saveUsage(state.usage);
   }
 
@@ -325,7 +361,7 @@ async function handleUsage(req: IncomingMessage, res: ServerResponse) {
   sendJson(res, 200, {
     key: key.name,
     plan: key.plan,
-    period: state.month,
+    period: state.period,
     limit: state.limit,
     used: state.used,
     remaining: state.remaining,
@@ -378,6 +414,7 @@ export function startGateway() {
         rule_pack: allPacks()[0]?.rule_pack ?? null,
         keys: loadKeys().length,
         license_verification: CREEM.apiKey ? "creem" : "off",
+        license_products: CREEM.products.size,
       });
       return;
     }
