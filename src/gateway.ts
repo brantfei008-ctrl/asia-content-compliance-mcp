@@ -14,13 +14,14 @@
  *   gateway-data/keys.json   [{ id, name, plan, monthly_quota, hash, ... }]
  *   gateway-data/usage.json  { "<keyId>": { "<YYYY-MM>": used } }
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer } from "./server.js";
-import { allPacks } from "./rules.js";
+import { allPacks, evaluateRule, loadPack, SUPPORTED_PLATFORMS } from "./rules.js";
+import type { Action, Finding, Severity } from "./rules.js";
 
 const PORT = Number(process.env.GATEWAY_PORT ?? 8787);
 const HOST = process.env.GATEWAY_HOST ?? "127.0.0.1";
@@ -45,6 +46,129 @@ const LIFETIME_PLANS = new Set(
     .map((s) => s.trim())
     .filter(Boolean),
 );
+
+/** The 9 rules that are open source. Keep in sync with scripts/open-rules.mjs. */
+const OPEN_RULES: Record<string, string[]> = {
+  xiaohongshu: ["xhs.claim.absolute", "xhs.contraband.trade", "xhs.privacy.leak"],
+  douyin: ["dy.finance.guarantee", "dy.ad.undisclosed", "dy.ai.labeling"],
+  bilibili: ["bili.contraband.crack", "bili.privacy.leak", "bili.ad.undisclosed"],
+};
+
+/**
+ * Website funnel: a free metered key anyone can claim without a card, and an
+ * anonymous checker that runs only the open rules. Both exist so a marketer who
+ * will never run `npm install` still has a way in.
+ */
+const WEB = {
+  freeQuota: Number(process.env.GATEWAY_WEB_FREE_QUOTA ?? 50),
+  maxTextChars: Number(process.env.GATEWAY_CHECK_MAX_CHARS ?? 8000),
+  anonPerDay: Number(process.env.GATEWAY_ANON_DAILY ?? 3),
+  signupPerDay: Number(process.env.GATEWAY_SIGNUP_DAILY ?? 1),
+  origins: new Set(
+    (process.env.GATEWAY_ALLOWED_ORIGINS ??
+      "https://yipuai.work,https://www.yipuai.work,https://brantfei008-ctrl.github.io")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  ),
+};
+
+/** Per-IP daily counters. In-memory on purpose: the machine has one instance. */
+const dailyHits = new Map<string, { day: string; count: number }>();
+
+function clientIp(req: IncomingMessage): string {
+  const fly = req.headers["fly-client-ip"];
+  if (typeof fly === "string" && fly) return fly;
+  const xff = req.headers["x-forwarded-for"];
+  if (typeof xff === "string" && xff) return xff.split(",")[0]!.trim();
+  return req.socket.remoteAddress ?? "unknown";
+}
+
+/** Count one request for this IP/scope; returns false when the daily cap is spent. */
+function underDailyCap(ip: string, scope: string, cap: number): boolean {
+  const day = new Date().toISOString().slice(0, 10);
+  const id = `${scope}:${ip}`;
+  const hit = dailyHits.get(id);
+  if (!hit || hit.day !== day) {
+    dailyHits.set(id, { day, count: 1 });
+    return true;
+  }
+  if (hit.count >= cap) return false;
+  hit.count += 1;
+  return true;
+}
+
+function corsHeaders(req: IncomingMessage): Record<string, string> {
+  const origin = req.headers.origin;
+  const allow = typeof origin === "string" && WEB.origins.has(origin) ? origin : "https://yipuai.work";
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "content-type",
+    Vary: "Origin",
+  };
+}
+
+/** Random plaintext key, shown once; only its sha256 is stored. */
+function mintKey(): string {
+  return `sk-${randomBytes(18).toString("hex")}`;
+}
+
+type OpenFinding = {
+  rule_id: string;
+  label: string;
+  severity: Severity;
+  action: Action;
+  evidence: { text: string; start: number; end: number }[];
+  policy_ref: string;
+  policy_source_hint: string;
+  suggestion: string;
+};
+
+/** Anonymous check: open rules only, English output, no metering beyond the IP cap. */
+function checkOpenRules(platform: string, text: string) {
+  const pack = loadPack(platform);
+  if (!pack) {
+    return { error: "unsupported_platform", supported: [...SUPPORTED_PLATFORMS] } as const;
+  }
+  const openIds = new Set(OPEN_RULES[platform] ?? []);
+  const rules = pack.rules.filter((r) => openIds.has(r.id));
+  const findings: OpenFinding[] = [];
+  for (const rule of rules) {
+    const evidence = evaluateRule(text, rule);
+    if (!evidence.length) continue;
+    findings.push({
+      rule_id: rule.id,
+      label: rule.label_en ?? rule.label,
+      severity: rule.severity,
+      action: rule.action,
+      evidence: evidence.map((e) => ({ text: e.text, start: e.start, end: e.end })),
+      policy_ref: rule.policy_ref,
+      policy_source_hint: rule.policy_source_hint,
+      suggestion: rule.suggestion,
+    });
+  }
+  const rank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+  findings.sort((a, b) => (rank[b.severity] ?? 0) - (rank[a.severity] ?? 0));
+  const verdict = findings.some((f) => f.action === "block" || f.severity === "critical")
+    ? "block"
+    : findings.some((f) => f.action === "review" || f.severity === "high")
+      ? "review"
+      : findings.length
+        ? "warn"
+        : "pass";
+  return {
+    verdict,
+    findings,
+    rules_checked: rules.length,
+    total_rules: pack.rules.length,
+    rule_pack: pack.rule_pack,
+    lock_note:
+      rules.length < pack.rules.length
+        ? `${pack.rules.length - rules.length} further rules are metered. Claim a free key for the full pack.`
+        : undefined,
+  };
+}
 
 /**
  * Paid licence verification (Creem). This is the only part of the gateway that
@@ -156,6 +280,8 @@ type KeyRecord = {
   hash: string;
   created_at: string;
   revoked_at?: string;
+  email?: string;
+  source?: string;
 };
 
 const KEYS_PATH = join(DATA_DIR, "keys.json");
@@ -191,6 +317,14 @@ function loadUsage(): UsageStore {
 function saveUsage(usage: UsageStore) {
   ensureDataDir();
   writeFileSync(USAGE_PATH, JSON.stringify(usage, null, 2) + "\n", "utf8");
+}
+
+/** Append a key to keys.json. Only the hash is persisted. */
+function appendKey(record: KeyRecord) {
+  ensureDataDir();
+  const all = loadKeys();
+  all.push(record);
+  writeFileSync(KEYS_PATH, JSON.stringify({ keys: all }, null, 2) + "\n", "utf8");
 }
 
 const monthKey = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -294,6 +428,96 @@ async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks).toString("utf8");
+}
+
+/** POST /free-key — claim a metered free key without a card. One per IP per day. */
+async function handleFreeKey(req: IncomingMessage, res: ServerResponse) {
+  const cors = corsHeaders(req);
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "method_not_allowed", hint: "POST { email? }" }, cors);
+    return;
+  }
+  const ip = clientIp(req);
+  if (!underDailyCap(ip, "signup", WEB.signupPerDay)) {
+    sendJson(res, 429, { error: "rate_limited", hint: "You already claimed a key today. Email support@yipuai.work if you lost it." }, cors);
+    return;
+  }
+
+  let email = "";
+  try {
+    const body = JSON.parse((await readBody(req)) || "{}") as { email?: unknown };
+    if (typeof body.email === "string") email = body.email.trim().slice(0, 200);
+  } catch {
+    // an empty or malformed body still earns a key; email is optional
+  }
+
+  const raw = mintKey();
+  const record: KeyRecord = {
+    id: `free-${hashKey(raw).slice(0, 16)}`,
+    name: email ? `web:${email}` : `web:${ip}`,
+    plan: "free",
+    monthly_quota: WEB.freeQuota,
+    hash: hashKey(raw),
+    created_at: new Date().toISOString(),
+    source: "web-signup",
+    ...(email ? { email } : {}),
+  };
+  appendKey(record);
+  console.error(`[gateway] free key issued plan=free quota=${WEB.freeQuota} email=${email ? "yes" : "no"}`);
+  sendJson(
+    res,
+    200,
+    {
+      key: raw,
+      plan: "free",
+      limit: WEB.freeQuota,
+      period: monthKey(),
+      endpoint: "https://hgmcp-gateway.fly.dev/mcp",
+      note: "The key is shown once. It resets to the full allowance on the 1st of each month.",
+    },
+    cors,
+  );
+}
+
+/** POST /check — anonymous, open-rule-only copy check for the website. */
+async function handleAnonCheck(req: IncomingMessage, res: ServerResponse) {
+  const cors = corsHeaders(req);
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "method_not_allowed", hint: "POST { platform, text }" }, cors);
+    return;
+  }
+  const ip = clientIp(req);
+  if (!underDailyCap(ip, "check", WEB.anonPerDay)) {
+    sendJson(
+      res,
+      429,
+      { error: "rate_limited", hint: "Free checks used up for today. Claim a free key for 50 metered checks a month.", claim: "https://yipuai.work/free-key.html" },
+      cors,
+    );
+    return;
+  }
+
+  let payload: { platform?: unknown; text?: unknown };
+  try {
+    payload = JSON.parse((await readBody(req)) || "{}") as typeof payload;
+  } catch {
+    sendJson(res, 400, { error: "invalid_json" }, cors);
+    return;
+  }
+
+  const platform = String(payload.platform ?? "xiaohongshu").toLowerCase();
+  const text = String(payload.text ?? "").slice(0, WEB.maxTextChars);
+  if (!text.trim()) {
+    sendJson(res, 400, { error: "empty_text" }, cors);
+    return;
+  }
+
+  const result = checkOpenRules(platform, text);
+  if ("error" in result) {
+    sendJson(res, 400, result, cors);
+    return;
+  }
+  sendJson(res, 200, result, cors);
 }
 
 async function handleMcp(req: IncomingMessage, res: ServerResponse) {
@@ -420,6 +644,22 @@ export function startGateway() {
     }
     if (url.pathname === "/usage") {
       void handleUsage(req, res);
+      return;
+    }
+    if (url.pathname === "/free-key") {
+      if (req.method === "OPTIONS") {
+        sendJson(res, 204, {}, corsHeaders(req));
+        return;
+      }
+      void handleFreeKey(req, res);
+      return;
+    }
+    if (url.pathname === "/check") {
+      if (req.method === "OPTIONS") {
+        sendJson(res, 204, {}, corsHeaders(req));
+        return;
+      }
+      void handleAnonCheck(req, res);
       return;
     }
     if (url.pathname === "/mcp") {
