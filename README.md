@@ -6,7 +6,7 @@
 
 MCP server that checks content against Chinese social-platform rules — 小红书 / 抖音 / B站 — and returns the cited clause for every hit, so a finding can be defended instead of guessed. Distributed as **China Platform Compliance**.
 
-**Product site:** https://yipuai.work/ · **Install:** `npm i asia-content-compliance-mcp` · **Contact:** support@yipuai.work
+**Product site:** https://brantfei008-ctrl.github.io/asia-content-compliance-mcp/ · **Install:** `npm i asia-content-compliance-mcp` · **Contact:** 744682157@qq.com
 
 **This repo is the showcase.** 9 of 35 rules are open (3 per platform). The full pack — 35 rules, every one verified against primary sources on 2026-12-28 — ships through the metered gateway. See [`docs/public-pack.md`](docs/public-pack.md) for the open rules and the list of locked ids.
 
