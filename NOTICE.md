@@ -46,4 +46,4 @@ makes GitHub fall back to "Other / NOASSERTION". The explanation belongs here.
 
 ## Questions
 
-Commercial licensing: 744682157@qq.com
+Commercial licensing: support@yipuai.work
