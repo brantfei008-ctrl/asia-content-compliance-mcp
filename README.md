@@ -10,6 +10,12 @@ MCP server that checks content against Chinese social-platform rules — 小红�
 
 **This repo is the showcase.** 9 of 35 rules are open (3 per platform). The full pack — 35 rules, every one verified against primary sources on 2026-12-28 — ships through the metered gateway. See [`docs/public-pack.md`](docs/public-pack.md) for the open rules and the list of locked ids.
 
+## Glama listing
+
+[![asia-content-compliance-mcp MCP server](https://glama.ai/mcp/servers/brantfei008-ctrl/asia-content-compliance-mcp/badges/score.svg)](https://glama.ai/mcp/servers/brantfei008-ctrl/asia-content-compliance-mcp)
+
+Listed in the [Glama MCP directory](https://glama.ai/mcp/servers/brantfei008-ctrl/asia-content-compliance-mcp). That page shows this server's tools and its quality score, and you can test it online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything.
+
 ## Tools
 
 | Tool | Purpose |
