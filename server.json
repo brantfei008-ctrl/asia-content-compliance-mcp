@@ -1,18 +1,18 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.brantfei008-ctrl/asia-content-compliance-mcp",
-  "title": "China Platform Compliance",
+  "title": "Asia Content Compliance",
   "description": "Checks Xiaohongshu, Douyin and Bilibili posts against cited rules; returns offsets and clause.",
   "repository": {
     "url": "https://github.com/brantfei008-ctrl/asia-content-compliance-mcp",
     "source": "github"
   },
-  "version": "0.1.10",
+  "version": "0.1.11",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "asia-content-compliance-mcp",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "transport": {
         "type": "stdio"
       }
