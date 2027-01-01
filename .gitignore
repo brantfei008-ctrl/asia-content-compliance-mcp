@@ -6,3 +6,6 @@ gateway-data/
 dist-bundle/
 .mcpb-stage/
 .npmrc
+mcp-publisher
+mcp-publisher.exe
+mcp-publisher.tar.gz
