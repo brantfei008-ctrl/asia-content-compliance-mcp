@@ -16,6 +16,12 @@ MCP server that checks content against Chinese social-platform rules — 小红�
 
 Listed in the [Glama MCP directory](https://glama.ai/mcp/servers/brantfei008-ctrl/asia-content-compliance-mcp). That page shows this server's tools and its quality score, and you can test it online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything.
 
+## M8ven Trust Index
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/brantfei008-ctrl/asia-content-compliance-mcp)](https://m8ven.ai/mcp/brantfei008-ctrl/asia-content-compliance-mcp?s=readme)
+
+Independently inspected by the [M8ven Trust Index](https://m8ven.ai/mcp/brantfei008-ctrl/asia-content-compliance-mcp): code, supply-chain and trust signals are checked and the badge updates as the verification improves.
+
 ## Tools
 
 | Tool | Purpose |
